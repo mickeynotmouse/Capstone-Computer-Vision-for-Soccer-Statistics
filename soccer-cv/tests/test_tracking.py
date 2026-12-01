@@ -73,12 +73,27 @@ def test_calibrator_line_clicks_snap_to_white_and_flag_coloured_paint():
     from pipeline import calibrate
     H = _camera_H()
     calibrate.LANDMARKS[:] = calibrate.landmarks(65, 104)
-    cal = calibrate.Calibrator(_synthetic_pitch(H))
+    cal = calibrate.Calibrator(_synthetic_pitch(H), snap=True)
     cal.k = next(i for i, (n, _, _) in enumerate(calibrate.LANDMARKS) if n.startswith("NEAR touchline"))
     white, orange = hg.to_image(H, [[80, 66.5], [80, 69.0]])
     assert cal.click(*((white + [0, 4]) * cal.s)) == "snapped"
     assert np.linalg.norm(np.float64(cal.hist[-1][2]) - white) < 1.5
     assert cal.click(*(orange * cal.s)) == "no paint"
+    calibrate.LANDMARKS[:] = calibrate.landmarks()
+
+
+def test_calibrator_line_clicks_land_exactly_where_clicked_by_default():
+    """Without --snap a line click is never moved, even with white paint right next to it (at night, shirts and glare
+    look like paint and used to pull clicks off the line)."""
+    from pipeline import calibrate
+    H = _camera_H()
+    calibrate.LANDMARKS[:] = calibrate.landmarks(65, 104)
+    cal = calibrate.Calibrator(_synthetic_pitch(H))
+    cal.k = next(i for i, (n, _, _) in enumerate(calibrate.LANDMARKS) if n.startswith("NEAR touchline"))
+    white = hg.to_image(H, [[80, 66.5]])[0]
+    clicked = (white + [0, 4]) * cal.s
+    assert cal.click(*clicked) == "point"
+    assert np.allclose(cal.hist[-1][2], clicked / cal.s)
     calibrate.LANDMARKS[:] = calibrate.landmarks()
 
 
@@ -302,3 +317,99 @@ def test_coreml_input_size_matches_the_picture():
     assert track.coreml_shape(1920, 1080, 1920) == (1088, 1920)
     h, w = track.coreml_shape(1440, 1080, 1920)                    # 4:3
     assert w == 1920 and h % 32 == 0 and h >= 1440
+
+
+def test_camera_path_is_not_interpolated_across_a_cut():
+    """Broadcast cuts: where the calibrated camera was lost for longer than a few samples, frames are NOT valid
+    (interpolating would invent a view), while a single missed sample (a blurred frame) is bridged as before."""
+    I = np.eye(3)
+    known = {n: (I, 200) for n in range(0, 31, 3)}          # samples every 3 frames ...
+    del known[9]                                            # ... one missed: a 6-frame gap, bridged
+    known.update({n: (I, 200) for n in range(90, 121, 3)})  # lost from 30 to 90: a cut
+    path = camera.CameraPath.from_samples(known, 130, smooth=0, max_gap=12)
+    assert path.valid[:31].all()
+    assert not path.valid[31:90].any()
+    assert path.valid[90:121].all()
+    assert path.valid[121:130].all()                        # within max_gap after the last sample
+    assert (path.inliers[31:90] == 0).all()
+
+
+def test_camera_path_saves_and_loads_validity(tmp_path):
+    p = camera.CameraPath(np.tile(np.eye(3), (5, 1, 1)), np.ones(5), [True, False, False, True, True])
+    p.save(tmp_path / "c.npz")
+    q = camera.CameraPath.load(tmp_path / "c.npz")
+    assert q.valid.tolist() == [True, False, False, True, True]
+
+
+def test_overlay_boxes_finds_a_scoreboard_over_a_moving_picture(tmp_path):
+    """A textured picture that pans, with a fixed scoreboard drawn on top: only the scoreboard is found."""
+    import cv2
+    rng = np.random.default_rng(0)
+    world = (rng.random((400, 2000)) * 255).astype(np.uint8)
+    world = cv2.GaussianBlur(world, (5, 5), 0)
+    out = tmp_path / "pan.mp4"
+    vw = cv2.VideoWriter(str(out), cv2.VideoWriter_fourcc(*"mp4v"), 30, (640, 360))
+    for i in range(120):
+        f = cv2.cvtColor(np.ascontiguousarray(world[20:380, i * 10:i * 10 + 640]), cv2.COLOR_GRAY2BGR)
+        f = cv2.resize(f, (640, 360))
+        cv2.rectangle(f, (10, 10), (200, 50), (90, 20, 60), -1)
+        cv2.putText(f, "0  0  1ST", (20, 40), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2)
+        vw.write(f)
+    vw.release()
+    boxes = camera.overlay_boxes(str(out), samples=30)
+    assert len(boxes) == 1
+    x0, y0, x1, y1 = boxes[0]
+    assert x0 <= 20 and y0 <= 15 and x1 >= 150 and y1 >= 40 and x1 < 300 and y1 < 100
+
+
+# ---------- broadcast follow ----------
+
+def test_broadcast_check_needs_paint_on_lines_both_ways():
+    """(line, piece, normal, offset px or None, tolerance px): confirmed with enough pieces on the paint, most of the
+    paint found on the lines, and lines across AND along the pitch. Pieces with no paint found don't count."""
+    from pipeline import broadcast
+    on = lambda name: (name, None, None, 1.0, 3.0)        # noqa: E731
+    off = lambda name: (name, None, None, 12.0, 3.0)      # noqa: E731
+    none = lambda name: (name, None, None, None, 3.0)     # noqa: E731
+    assert broadcast._verdict([on("goal line")] * 3 + [on("18-yd near side")] * 2 + [none("far touchline")] * 4)
+    assert not broadcast._verdict([on("near touchline")] * 6)                                   # one direction only
+    assert not broadcast._verdict([on("goal line")] * 3 + [on("18-yd near side")] * 2 + [off("6-yd front")] * 4)
+    assert not broadcast._verdict([on("goal line"), on("18-yd near side")])                     # too little paint
+
+
+def test_broadcast_trusts_only_frames_near_a_confirmed_check():
+    """(frame, G, inliers, confirmed, segment): valid within TRUST_FRAMES of a confirmed check on BOTH sides, and only
+    while the follow is unbroken (same segment)."""
+    from pipeline import broadcast
+    I = np.eye(3)
+    s = [(n, I, 200, n in (0, 30, 60), 0) for n in range(0, 61, 3)]        # confirmed every second
+    s += [(n, I, 200, n == 150, 0) for n in range(90, 151, 3)]             # a long stretch with no confirmed check ...
+    s += [(n, I, 200, n in (180, 210), 1) for n in range(153, 211, 3)]    # ... then, after a break, a new segment
+    t = dict(zip([x[0] for x in s], broadcast._trusted(s)))
+    assert all(t[n] for n in range(0, 61, 3))
+    assert not t[90] and not t[120]           # a confirmed check on one side only
+    assert t[150]                             # the check itself
+    assert not t[165]                         # 150 is in the old segment: the follow broke in between
+    assert t[180] and t[195] and t[210]
+
+
+def test_other_end_calibration_lands_on_the_other_goal():
+    """A calibration of the other goal (saved with that goal at x = 105 and the camera's touchline far, as calibrate.py
+    does for a goal on the camera's left) is turned onto the main pitch frame: goal at 105 - length, camera side near."""
+    from pipeline import broadcast
+    from pipeline import homography as hg
+    width, length = 65.0, 104.0
+    G = broadcast.other_end(np.eye(3), length)
+    p = hg.to_pitch(G, np.float64([[105.0, 34 - width / 2], [105 - length / 2, 34.0]]))
+    assert np.allclose(p[0], [105 - length, 34 + width / 2])
+    assert np.allclose(p[1], [105 - length / 2, 34.0])      # the centre spot stays put
+
+
+def test_extra_calibration_is_turned_only_when_the_camera_is_on_the_far_side():
+    from pipeline import broadcast
+    from pipeline import homography as hg
+    # a camera on the near side (picture bottom = larger y) is left alone; its 180-degree turn is turned back
+    G = np.linalg.inv(np.array([[20.0, 0, 0], [0, 15.0, 0], [0, 0.001, 1.0]]))   # pitch y grows down the picture
+    assert np.allclose(broadcast.oriented(G, 104.0, (1920, 1080)), G / G[2, 2])
+    R = broadcast.other_end(np.eye(3), 104.0)
+    assert np.allclose(broadcast.oriented(np.linalg.inv(R) @ G, 104.0, (1920, 1080)), G / G[2, 2])

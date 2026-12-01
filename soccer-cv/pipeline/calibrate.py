@@ -6,9 +6,11 @@ The window names one item at a time (top of the window). Two kinds:
   POINTS  click the landmark itself (a corner, a spot). Clicking moves on to the next item.
   LINES   click as many spots as you like ALONG that painted line (anywhere: no need to find a corner), then press n.
           Lines are the easiest thing to click accurately and are rarely hidden by players: use them.
-          Each line click snaps onto the WHITE paint under it. If there is none there, the click is kept as it is and the
-          terminal warns you (u undoes it): this turf also has red, orange and yellow lines for other sports, and only the
-          white ones are soccer lines. Faded or shaded white paint may not be found; then a careful click still counts.
+          A click lands EXACTLY where the magnifier's crosshair is. With --snap, a line click instead moves onto the
+          brightest WHITE paint within ~10 px, and saving re-fits everything onto the paint it can find. That suited the
+          daytime HUDL clips, but at night white shirts, rain and floodlight glare look brighter than the paint and pull
+          clicks off the line (Nov 2026), so it is off unless asked for. Only the WHITE lines are soccer lines: this
+          turf also has red, orange and yellow lines for other sports.
 
 A magnifier in the top corner shows the full-resolution picture under the mouse; the centre of its red crosshair is
 exactly where the click lands. If you can't SEE a corner (hidden by a player, too far away), press v rather than
@@ -100,7 +102,8 @@ class Calibrator:
     """All the logic, separate from the window so it can be tested. Clicks arrive in DISPLAY pixels and are converted
     back to real video pixels, so it is correct on any screen (including Retina) and any video size (including 4K)."""
 
-    def __init__(self, frame, max_w=1400, max_h=800):
+    def __init__(self, frame, max_w=1400, max_h=800, snap=False):
+        self.snap = snap        # line clicks snap to white paint (see the top of this file); off = exactly as clicked
         h, w = frame.shape[:2]
         self.size = (w, h)
         self.s = min(1.0, max_w / w, max_h / h)
@@ -131,12 +134,13 @@ class Calibrator:
 
     def click(self, x, y):
         """-> "snapped" (a line click moved onto white paint), "no paint" (a line click with no white paint near it: kept
-        as clicked), "point", or None if there is nothing left to click."""
+        as clicked), "point" (a point, or a line click with snapping off: kept exactly as clicked), or None if there is
+        nothing left to click."""
         if self.current() is None:
             return None
         px, py = x / self.s, y / self.s
         status = "point"
-        if self.current()[1] == "line":
+        if self.current()[1] == "line" and self.snap:
             snapped = paint.snap(self.white, px, py, radius=max(6.0, 8 / self.s))
             status = "no paint" if snapped is None else "snapped"
             px, py = snapped or (px, py)
@@ -291,10 +295,13 @@ def main():
     ap.add_argument("--frame", type=int, default=0, help="which frame to calibrate on")
     ap.add_argument("--width", type=float, default=68.0, help="real field width in metres (touchline to touchline)")
     ap.add_argument("--length", type=float, default=105.0, help="real field length in metres (goal line to goal line)")
+    ap.add_argument("--snap", action="store_true",
+                    help="snap line clicks onto white paint, and the saved fit onto all the paint found (good in "
+                         "daylight; at night shirts and glare can pull clicks off the line)")
     a = ap.parse_args()
     LANDMARKS[:] = landmarks(a.width, a.length)
 
-    cal = Calibrator(read_frame(a.video, a.frame))
+    cal = Calibrator(read_frame(a.video, a.frame), snap=a.snap)
 
     def on_click(ev, x, y, *_):
         cal.mouse = (x, y)
@@ -329,9 +336,11 @@ def main():
             break
     cv2.destroyAllWindows()
 
-    # finish by snapping the fit onto all the white paint it can find (kept only if it fits the paint better)
+    # with --snap: finish by snapping the fit onto all the white paint it can find (kept only if it fits the paint better)
     sol = cal.solve()
-    H, obs, used = paint.refine(cal.frame, cal.obs(), sol["H"], a.width, a.length)
+    used = None
+    if a.snap:
+        H, obs, used = paint.refine(cal.frame, cal.obs(), sol["H"], a.width, a.length)
     if used:
         cal.hist += [("click", k, tuple(p)) for k, p in _line_items(obs.lpx[len(cal.line_pts):], obs.lco[len(cal.line_pts):])]
         print("snapped the fit to white paint on: " + ", ".join(f"{k} ({v} spots)" for k, v in used.items()))

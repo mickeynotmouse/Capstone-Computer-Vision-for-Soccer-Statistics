@@ -30,6 +30,7 @@ import cv2
 import numpy as np
 
 from . import ball as ball_mod
+from . import broadcast as broadcast_mod
 from . import camera, homography, stitch, teams
 
 PERSON, BALL = 0, 32  # COCO class ids used by the pretrained YOLO weights
@@ -138,19 +139,21 @@ def coreml_model(model_name, shape):
 
 
 def detect(video, path=None, H=None, width=W, length=L, model_name="yolov8m.pt", imgsz=IMGSZ, device=None,
-           every=DETECT_EVERY, work=None, coreml=False):
+           every=DETECT_EVERY, work=None, coreml=False, box=None):
     """-> (per-frame detections, fps, repeats). Each entry is an array [x1, y1, x2, y2, conf, cls] in video pixels, or None
     for a frame that wasn't looked at (only every `every`-th frame is). Black (buffering) frames get an empty array.
     With the camera path and calibration, only the rows that can hold the pitch are looked at. A frame that repeats the
     previous one (screen recordings) reuses its detections; `repeats` counts them.
     work: a folder to save detections in, CHUNK_FRAMES at a time. Chunks already there are loaded rather than redone,
     so a run that stops part-way (a crash, a closed laptop, a Colab disconnect) carries on where it was.
-    coreml: run the Core ML version of the model (see coreml_model) instead of PyTorch."""
+    coreml: run the Core ML version of the model (see coreml_model) instead of PyTorch.
+    box: the area holding the video (default: found by content_box). Frames where the camera path is not valid (a cut
+    to another camera) get an empty array: nobody there can be placed on the pitch."""
     import os
 
     model, cap = None, cv2.VideoCapture(video)
     fps = cap.get(cv2.CAP_PROP_FPS) or 30
-    out, box, prev, repeats, chunk = [], None, None, 0, []
+    out, prev, repeats, chunk = [], None, 0, []
     n = 0
     while True:
         k = n // CHUNK_FRAMES
@@ -175,6 +178,8 @@ def detect(video, path=None, H=None, width=W, length=L, model_name="yolov8m.pt",
         x0, y0, x1, y1 = box
         if n % every:
             d = None
+        elif path is not None and n < len(path) and not path.valid[n]:
+            d = np.zeros((0, 6))
         else:
             small = cv2.cvtColor(frame[y0:y1:8, x0:x1:8], cv2.COLOR_BGR2GRAY).astype(np.int16)
             if prev is not None and np.abs(small - prev[1]).mean() < REPEAT_DIFF:
@@ -395,8 +400,19 @@ def to_frames(players, others, ball, total, fps):
     return frames
 
 
+def _runs(mask):
+    """[[first, last], ...] frame ranges where mask is True."""
+    m = np.r_[False, np.asarray(mask, bool), False].astype(np.int8)
+    d = np.flatnonzero(np.diff(m))
+    return [[int(a), int(b) - 1] for a, b in zip(d[::2], d[1::2])]
+
+
 def run(video, calib, out, model_name="yolov8m.pt", stride=1, imgsz=IMGSZ, work=None, device=None, keepers=None,
-        every=DETECT_EVERY, coreml=False):
+        every=DETECT_EVERY, coreml=False, broadcast=False, calib_extra=()):
+    """broadcast: footage off a streamed match (a full half from one camera that pans and zooms hard): the whole frame is
+    picture, graphics that never move (the scoreboard) are ignored, and the camera is followed in pitch metres and
+    checked against the white lines every 0.5 s (pipeline.broadcast). Frames it can't confirm (tight close-ups, blurred
+    whip-pans) are left out."""
     import os
     import time
 
@@ -410,6 +426,8 @@ def run(video, calib, out, model_name="yolov8m.pt", stride=1, imgsz=IMGSZ, work=
                  "model": model_name, "imgsz": imgsz, "every": every}
         if coreml:
             stamp["coreml"] = True
+        if broadcast:
+            stamp["broadcast"] = True
         old = os.path.join(work, "run.json")
         if os.path.exists(old):
             prev = json.load(open(old))
@@ -418,27 +436,47 @@ def run(video, calib, out, model_name="yolov8m.pt", stride=1, imgsz=IMGSZ, work=
                 raise SystemExit(f"{work} holds work from a different video or settings: use another --work folder")
         json.dump(stamp, open(old, "w"))
 
+    box, ignore = None, []
+    if broadcast:
+        cap = cv2.VideoCapture(video)
+        box = (0, 0, int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)))
+        cap.release()
+        ignore = camera.overlay_boxes(video, box)
+        print(f"broadcast: whole frame {box[2]}x{box[3]}; graphics left out: {ignore or 'none found'}")
+
     path_file = os.path.join(work, "camera_path.npz") if work else None
     if path_file and os.path.exists(path_file):
         path = camera.CameraPath.load(path_file)
         print("camera path: loaded from the work folder")
     else:
         print("following the camera ...", flush=True)
-        path = camera.CameraPath.from_video(video, ref_frame=ref_frame,
-                                            progress=lambda n: print(f"  {n} frames", flush=True) if n % 9000 == 0 else None)
+        if broadcast:
+            path, report = broadcast_mod.follow(video, calib, ignore, progress=lambda m: print(f"  {m}", flush=True),
+                                                extra=calib_extra or ())
+            print(f"  {report}")
+        else:
+            path = camera.CameraPath.from_video(video, ref_frame=ref_frame,
+                                                progress=lambda n: print(f"  {n} frames", flush=True) if n % 9000 == 0 else None)
         if path_file:
             path.save(path_file)
     t1 = time.time()
+    print(f"  the camera's view is known in {path.valid.mean():.0%} of frames (the rest: close-ups, blurred pans)")
 
     print("detecting ...", flush=True)
-    dets, fps, repeats = detect(video, path, H, width, length, model_name, imgsz, device, every, work, coreml)
+    if broadcast:
+        # detect on the whole picture regardless of the camera path, so the saved detections (the slow part) stay
+        # usable when the camera follow is improved and re-run; frames whose view isn't known are emptied afterwards
+        dets, fps, repeats = detect(video, None, None, width, length, model_name, imgsz, device, every, work, coreml, box)
+        dets = [d if d is None or n >= len(path) or path.valid[n] else np.zeros((0, 6)) for n, d in enumerate(dets)]
+    else:
+        dets, fps, repeats = detect(video, path, H, width, length, model_name, imgsz, device, every, work, coreml, box)
     if repeats:
         print(f"  {repeats} frames repeated the one before and were not detected again")
     t2 = time.time()
 
     print("tracking ...", flush=True)
     raw = track_people(dets, path, H, fps, width, length)
-    samples, grass = shirts(video, dets, raw)
+    samples, grass = shirts(video, dets, raw, box)
     players, officials, colours = build_people(raw, samples, fps, width, length, grass, keepers)
     ball = ball_mod.ball_track(ball_candidates(dets, path, H, width, length), len(dets), fps)
     t3 = time.time()
@@ -450,7 +488,9 @@ def run(video, calib, out, model_name="yolov8m.pt", stride=1, imgsz=IMGSZ, work=
             "keepers": {int(t.id): int(t.team) for t in players if t.role == "gk"},
             "raw_track_ids": len(raw), "detect_every": every, "coreml": coreml,
             "seconds": {"camera": round(t1 - t0, 1), "detect": round(t2 - t1, 1), "track": round(t3 - t2, 1)},
-            "camera_to_ref": np.round(path.to_ref.reshape(len(path), 9), 7).tolist()}
+            "camera_to_ref": np.round(path.to_ref.reshape(len(path), 9), 7).tolist(),
+            "camera_valid_share": round(float(path.valid.mean()), 3),
+            "camera_valid": _runs(path.valid)}
     json.dump({"fps": fps, "meta": meta, "frames": frames[::stride]}, open(out, "w"))
     print(f"wrote {len(frames[::stride])} frames -> {out}   (camera {t1 - t0:.0f} s, detection {t2 - t1:.0f} s, "
           f"tracking {t3 - t2:.0f} s)")
@@ -471,8 +511,14 @@ if __name__ == "__main__":
     ap.add_argument("--device", help="mps, cpu, cuda:0 ...; default: the fastest one available")
     ap.add_argument("--coreml", action="store_true",
                     help="detect with Core ML on the Mac's Neural Engine (faster, same accuracy); needs .venv-coreml")
+    ap.add_argument("--broadcast", action="store_true",
+                    help="TV-style footage of a whole half: ignore the scoreboard, leave out cuts to other cameras, "
+                         "follow the camera in the dark")
+    ap.add_argument("--calib-extra", nargs="+", default=[],
+                    help="with --broadcast: more calibrations of the same video (the other goal, midfield; made with "
+                         "calibrate.py on frames showing them), so the camera is found again quickly there too")
     ap.add_argument("--keepers", help='whose keeper is whose, if the automatic call is wrong: "105:1" = the keeper of the '
                                       'goal at x=105 plays for team 1; for both goals "105:1,0:0"')
     a = ap.parse_args()
     kt = {float(g): int(t) for g, t in (p.split(":") for p in a.keepers.split(","))} if a.keepers else None
-    run(a.video, a.calib, a.out, a.model, a.stride, a.imgsz, a.work, a.device, kt, a.detect_every, a.coreml)
+    run(a.video, a.calib, a.out, a.model, a.stride, a.imgsz, a.work, a.device, kt, a.detect_every, a.coreml, a.broadcast, a.calib_extra)

@@ -29,6 +29,11 @@ SHOT_SPEED = 16.0      # m/s ball speed right after the touch
 SHOT_MAX_DIST = 40.0   # m from the goal line
 SHOT_Y_TOL = 4.0       # m beyond the posts that still counts as "on its way to goal"
 GOAL_COOLDOWN_S = 10.0
+GOAL_MIN_CONF = 0.3     # a goal needs at least one detection this sure (0-1) of the ball past the line ...
+GOAL_SEEN_S = 1.0       # ... within this long of the crossing. Weak, slow "balls" just behind a goal are often
+                        # something else (Nov 2026, Linfield half: a water bottle carried behind the goal, seen at
+                        # 0.09-0.21 for a second, made a goal in a 0-0 game; that game's real ball detections have a
+                        # median of 0.58)
 
 
 def _velocity_change(frames, i0, i1, k):
@@ -188,6 +193,17 @@ def _deflections(frames, touches):
     return out
 
 
+def _best_conf_past_line(frames, i, side, n):
+    """Highest detection confidence of the ball past the goal line (side 1: x > L, -1: x < 0) in frames i .. i+n.
+    Positions filled in between detections don't count: they were never seen."""
+    best = 0.0
+    for fr in frames[i:i + int(round(n)) + 1]:
+        b = fr["ball"]
+        if b and not b.get("filled") and (b["x"] > L if side > 0 else b["x"] < 0):
+            best = max(best, b.get("conf", 1.0))
+    return best
+
+
 def detect(tracks):
     frames = tracks["frames"]
     dt = (frames[1]["t"] - frames[0]["t"]) if len(frames) > 1 else 0.1
@@ -235,6 +251,8 @@ def detect(tracks):
         if a and abs(b["x"] - a["x"]) > 1e-6:
             y_cross = a["y"] + (b["y"] - a["y"]) * (goal_x - a["x"]) / (b["x"] - a["x"])
         if abs(y_cross - W / 2) > GOAL_HALF:
+            continue
+        if _best_conf_past_line(frames, i, side, GOAL_SEEN_S / dt) < GOAL_MIN_CONF:
             continue
         prev = [ti for ti, t in enumerate(touches) if t["i1"] < i and fr["t"] - frames[t["i1"]]["t"] <= DEAD_BALL_S]
         if not prev:
