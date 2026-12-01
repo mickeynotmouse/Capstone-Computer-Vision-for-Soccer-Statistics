@@ -7,7 +7,7 @@ not in the repo (too big for GitHub): keep them in this folder on your own machi
 
 ```
 pipeline/track.py      detection + tracking on a clip, teams/keepers/officials, ball path, pitch metres   -> tracks.json
-pipeline/calibrate.py  click pitch landmarks + spots along lines once per camera mount (snaps to WHITE)    -> calib.json
+pipeline/calibrate.py  click pitch landmarks + spots along lines once per camera mount (exact; --snap: to WHITE) -> calib.json
 pipeline/refine.py     no clicking: move a calibration onto another clip from the same mount, snap to white -> calib.json
 pipeline/homography.py robust pixel-space fit of calib.json, held-out check and expected-error map
 pipeline/camera.py     follows the camera's pan/zoom from the background; finds the video inside a screen recording
@@ -111,7 +111,8 @@ turnovers from 8 to 2 without losing a real event (`scripts/score_events.py`, No
 ## Real footage: calibrate, track, review
 
 ```bash
-# once per camera mount: click landmarks + lines (line clicks snap to white paint; saving snaps the whole fit to it)
+# once per camera mount: click landmarks + lines. Clicks land exactly on the crosshair; add --snap to pull line clicks
+# onto white paint and snap the whole fit to it when saving (fine in daylight; at night shirts and glare fool it)
 python -m pipeline.calibrate wide.mp4 --width 65 --length 104 --out calib_wide.json
 # another clip from the SAME mount: no clicking, the calibration is carried over and re-snapped to the white lines
 python -m pipeline.refine goal.mp4 --from-calib calib_wide_v2.json --from-video wide.mp4 --out calib_goal_v2.json
@@ -119,7 +120,15 @@ python -m pipeline.refine goal.mp4 --from-calib calib_wide_v2.json --from-video 
 # as they're made: if a run stops, the same command carries on where it was; re-tuning tracking afterwards takes seconds
 python -m pipeline.track goal.mp4 --calib calib_goal_v2.json --work work/goal --out data/goal_tracks.json
 python -m pipeline.review goal.mp4 --calib calib_goal_v2.json --tracks data/goal_tracks.json
+
+# a streamed full half (scoreboard overlay, hard zooms, whip-pans): calibrate one frame at EACH goal, then
+../.venv-coreml/bin/python -m pipeline.track Test_clips.mp4 --calib calib_half.json --calib-extra calib_left.json \
+    --work work/half --out data/half_tracks_v2.json --coreml --broadcast
 ```
+
+`--broadcast` (pipeline/broadcast.py) follows the camera in pitch metres and checks it against the white lines every
+0.5 s; `--calib-extra` adds calibrations of other parts of the pitch (which end is worked out automatically). On the
+46-minute Linfield half (Nov 2026) the camera step takes 43 min and the camera's view is known in 36 % of frames.
 
 The camera pans and zooms, so `track.py` follows it frame by frame from the background (trees, buildings, fences);
 the calibration only has to be right on its own frame, which can be anywhere in the clip. It reads the video in one pass

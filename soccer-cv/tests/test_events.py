@@ -81,3 +81,19 @@ def test_a_real_interception_still_counts(monkeypatch):
     # light 9 keeps it for a second before dark wins it back: two real turnovers
     assert _touch_seq(monkeypatch, [(1.0, 2.0, 1, 1), (2.5, 3.5, 9, 0), (4.0, 5.0, 2, 1)]) \
         == [("turnover", 1), ("turnover", 0)]
+
+
+def test_a_goal_needs_a_confident_sighting_past_the_line():
+    """Only weak detections past the line (a water bottle behind the goal, say): no goal. One sure sighting: a goal."""
+    tracks, _ = make_game(3, [(0, "goal"), (1, "goal")])
+    goals = [e for e in detect(tracks) if e["type"] == "goal"]
+    assert goals
+    past = lambda b: b and (b["x"] > events.L or b["x"] < 0)   # noqa: E731
+    for fr in tracks["frames"]:
+        if past(fr["ball"]):
+            fr["ball"]["conf"] = 0.15
+    assert not [e for e in detect(tracks) if e["type"] == "goal"]
+    for fr in tracks["frames"]:
+        if past(fr["ball"]):
+            fr["ball"]["conf"] = 0.6
+    assert len([e for e in detect(tracks) if e["type"] == "goal"]) == len(goals)

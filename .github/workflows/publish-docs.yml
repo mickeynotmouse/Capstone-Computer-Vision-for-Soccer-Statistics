@@ -1,0 +1,37 @@
+# When a push to master changes anything under Documentation/,
+# copy that folder onto main. Vercel deploys the docs site from main,
+# so doc edits go live without a pull request. Code stays on master.
+name: Publish docs to main
+
+on:
+  push:
+    branches: [master]
+    paths: ['Documentation/**']
+
+permissions:
+  contents: write
+
+jobs:
+  sync-docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Copy Documentation/ from master onto main
+        run: |
+          git fetch origin master
+          # Remove first so files deleted on master are deleted on main too
+          rm -rf Documentation
+          git checkout origin/master -- Documentation
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add -A Documentation
+          if git diff --cached --quiet; then
+            echo "Docs on main already match master; nothing to do."
+            exit 0
+          fi
+          git commit -m "Sync docs from master (${GITHUB_SHA::7})"
+          git push origin main

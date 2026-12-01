@@ -81,6 +81,8 @@ Because the camera pans and zooms on a fixed mount, any view maps onto any other
 
 So the calibration only has to be right on the one frame it was made on. The tracker keeps a small library of past views, so a 45-minute half needs no more memory than a short clip. It also finds the video area inside the screen recording and ignores the browser bars and player controls.
 
+**Making it fast enough for a full half.** On the first 45-minute test (a streamed night game with hard zooms and whip-pans), following the camera took 4.9 hours. Almost all of that time went on finding the camera again after it was lost. Every 0.1 s, the program compared the picture against stored views one by one, and every sixth try against all of them, up to 200. Two changes fixed this. First, while lost it now looks only every 0.5 s and picks the most likely stored views with one combined feature search, instead of up to 200 separate comparisons. Second, a second calibration at the other goal (`--calib-extra`) gives it a confirmed view at that end from the start. On the same half, the camera step dropped from 4.9 hours to 43 minutes. The share of frames with a known camera view rose from 21% to 36%, and the ball is now placed at the far end too: 40% of its positions are there, up from 8%. On a 5-minute test, the faster search alone found the camera just as often as the old one (26% of frames each) in under a third of the time.
+
 ### 6. Re-using a calibration on another clip
 
 Clips filmed from the same camera mount can share a calibration. `pipeline/refine.py` matches the background of the new clip to the calibrated one, moves the clicks across, and snaps the result to the new clip's white paint. No clicking is needed.

@@ -9,6 +9,10 @@ The same trick moves a calibration onto another clip from the same mount (see `r
 
 Clips are screen recordings of the HUDL player, so `content_box` also finds the area holding the video, leaving out the
 player's controls and browser bars.
+
+Streamed broadcasts of a whole half are followed by pipeline.broadcast instead, which uses from here: `overlay_boxes`
+(graphics that never move, such as the scoreboard, would match any view to any other), `_Features(enhance=True)` for
+dark night footage, and `CameraPath.valid` (frames whose view isn't known).
 """
 import cv2
 import numpy as np
@@ -40,9 +44,13 @@ def content_box(frame, dark=40):
 class _Features:
     """SIFT on the picture only, ignoring the UI, the banner and (when given) boxes around moving people."""
 
-    def __init__(self, frame_size):
+    def __init__(self, frame_size, ignore=(), enhance=False):
+        self.ignore = list(ignore)      # boxes never used (broadcast graphics), in video pixels
         self.scale = min(1.0, WORK_WIDTH / frame_size[0])
-        self.sift = cv2.SIFT_create(3000)
+        # enhance (broadcast mode): local contrast (CLAHE) and a lower contrast threshold, so a dark night background
+        # still gives features: 11 -> 124 agreeing features between frames 0.1 s apart on a floodlit night game
+        self.clahe = cv2.createCLAHE(3.0, (8, 8)) if enhance else None
+        self.sift = cv2.SIFT_create(3000, contrastThreshold=0.02) if enhance else cv2.SIFT_create(3000)
         self.matcher = cv2.BFMatcher(cv2.NORM_L2)
 
     def __call__(self, frame, box, people=()):
@@ -52,9 +60,12 @@ class _Features:
         x0, y0, x1, y1 = box
         banner = BANNER_PX if y0 > 20 else 0     # only a screen recording (UI bar above the video) has the banner
         mask[int((y0 + banner) * s):int(y1 * s), int(x0 * s):int(x1 * s)] = 255
-        for b in people:
+        for b in list(people) + self.ignore:
             cv2.rectangle(mask, (int(b[0] * s) - 4, int(b[1] * s) - 4), (int(b[2] * s) + 4, int(b[3] * s) + 4), 0, -1)
-        kp, des = self.sift.detectAndCompute(cv2.cvtColor(small, cv2.COLOR_BGR2GRAY), mask)
+        grey = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
+        if self.clahe is not None:
+            grey = self.clahe.apply(grey)
+        kp, des = self.sift.detectAndCompute(grey, mask)
         return np.float32([k.pt for k in kp]) / s, des
 
     def match(self, a, b):
@@ -71,6 +82,58 @@ class _Features:
         return (H / H[2, 2], n) if H is not None and n >= MIN_INLIERS else (None, n)
 
 
+def overlay_boxes(video, box=None, samples=60, min_share=0.0005, max_share=0.15):
+    """Boxes (x0, y0, x1, y1, video pixels) around broadcast graphics that never move, such as the scoreboard: textured
+    pixels that look the same on frames spread over the whole video while the camera moves underneath them.
+    Returns [] when too much of the picture is static (a camera that hardly moved: nothing can be told apart)."""
+    cap = cv2.VideoCapture(video)
+    total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+    grey = []
+    for i in range(samples):
+        cap.set(cv2.CAP_PROP_POS_FRAMES, int((i + 0.5) * total / samples))
+        ok, frame = cap.read()
+        if ok:
+            s = min(1.0, 480 / frame.shape[1])
+            grey.append(cv2.cvtColor(cv2.resize(frame, None, fx=s, fy=s, interpolation=cv2.INTER_AREA),
+                                     cv2.COLOR_BGR2GRAY).astype(np.float32))
+    cap.release()
+    if len(grey) < 10:
+        return []
+    g = np.stack(grey)
+    edges = np.mean([np.hypot(cv2.Sobel(f, cv2.CV_32F, 1, 0), cv2.Sobel(f, cv2.CV_32F, 0, 1)) for f in g], 0)
+    static = ((g.std(0) < 8) & (edges > 40)).astype(np.uint8)
+    static = cv2.dilate(cv2.morphologyEx(static, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8)), np.ones((5, 5), np.uint8))
+    share = static.mean()
+    if share > max_share:
+        return []
+    n, _, stats, _ = cv2.connectedComponentsWithStats(static)
+    H_, W_ = static.shape
+    out = [[max(0, int(x / s) - 8), max(0, int(y / s) - 8), min(int(W_ / s), int((x + w) / s) + 8),
+            min(int(H_ / s), int((y + h) / s) + 8)]
+           for x, y, w, h, area in stats[1:] if area >= min_share * static.size]
+    merged = True                  # pieces of one graphic (letters, its frame) overlap: merge them into one box
+    while merged:
+        merged = False
+        for i in range(len(out)):
+            for j in range(i + 1, len(out)):
+                a, b = out[i], out[j]
+                if a[0] <= b[2] and b[0] <= a[2] and a[1] <= b[3] and b[1] <= a[3]:
+                    out[i] = [min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3])]
+                    del out[j]
+                    merged = True
+                    break
+            if merged:
+                break
+    return [tuple(b) for b in out]
+
+
+def _jump(rel, size):
+    """How far (share of the picture width) homography `rel` moves the picture's corners."""
+    w, h = size
+    probe = np.float64([[0, 0], [w, 0], [0, h], [w, h]])
+    return float(np.abs(apply(rel, probe) - probe).max()) / w
+
+
 def register(frame_from, frame_to):
     """Homography taking pixels of frame_from to pixels of frame_to (two views from the same camera mount), or None."""
     f = _Features(frame_from.shape[1::-1])
@@ -81,8 +144,10 @@ def register(frame_from, frame_to):
 class CameraPath:
     """to_ref[n] takes pixels of frame n to pixels of the reference frame. Frames between samples are interpolated."""
 
-    def __init__(self, to_ref, inliers):
+    def __init__(self, to_ref, inliers, valid=None):
         self.to_ref, self.inliers = to_ref, inliers
+        # False where the calibrated camera isn't showing (a cut to another camera): nothing there can be placed
+        self.valid = np.ones(len(to_ref), bool) if valid is None else np.asarray(valid, bool)
 
     def __len__(self):
         return len(self.to_ref)
@@ -158,8 +223,10 @@ class CameraPath:
         return cls.from_samples(rel, n, smooth)
 
     @classmethod
-    def from_samples(cls, known, total, smooth=2):
+    def from_samples(cls, known, total, smooth=2, max_gap=None):
         """{frame: (H, inliers)} -> a path for all frames: smoothed over +-`smooth` samples, then linearly interpolated.
+        max_gap: frames inside a longer gap between samples (or before the first / after the last sample, further than
+        that) are marked not valid: the camera was lost there (a cut), and interpolating would invent a view.
         Comparing entries is fair because every H is scaled so H[2,2] = 1 and the motion is small between samples."""
         ns = np.array(sorted(known))
         Hs = np.array([known[n][0].ravel() for n in ns])
@@ -180,15 +247,26 @@ class CameraPath:
         all_n = np.arange(total)
         out = np.stack([np.interp(all_n, ns, Hs[:, j]) for j in range(9)], 1).reshape(-1, 3, 3)
         inl = np.interp(all_n, ns, [known[n][1] for n in ns])
-        return cls(out, inl)
+        valid = np.ones(total, bool)
+        if max_gap:
+            i = np.searchsorted(ns, all_n)                  # first sample at or after each frame
+            after = ns[np.minimum(i, len(ns) - 1)]
+            before = ns[np.maximum(i - 1, 0)]
+            exact = np.isin(all_n, ns)
+            inner = (i > 0) & (i < len(ns))
+            valid = exact | (inner & (after - before <= max_gap))
+            valid |= (i == 0) & (ns[0] - all_n <= max_gap)
+            valid |= (i == len(ns)) & (all_n - ns[-1] <= max_gap)
+            inl = np.where(valid, inl, 0)
+        return cls(out, inl, valid)
 
     def save(self, path):
-        np.savez_compressed(path, to_ref=self.to_ref, inliers=self.inliers)
+        np.savez_compressed(path, to_ref=self.to_ref, inliers=self.inliers, valid=self.valid)
 
     @classmethod
     def load(cls, path):
         d = np.load(path)
-        return cls(d["to_ref"], d["inliers"])
+        return cls(d["to_ref"], d["inliers"], d["valid"] if "valid" in d else None)
 
 
 def _savgol(half):
