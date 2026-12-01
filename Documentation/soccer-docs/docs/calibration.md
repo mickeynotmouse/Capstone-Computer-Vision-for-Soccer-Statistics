@@ -75,13 +75,22 @@ The calibrator now reports three numbers while the user clicks:
 
 ### 5. Following the moving camera
 
-Because the camera pans and zooms on a fixed mount, any view maps onto any other view by a homography. The pipeline matches background features (trees, buildings, fences) between each frame and the calibration frame, ignoring players. That gives a per-frame chain:
 
-**frame t → calibration frame → pitch metres**
+One of the biggest challenges with pitch calibration is a camera that is moving or zooming, or both! 
 
-So the calibration only has to be right on the one frame it was made on. The tracker keeps a small library of past views, so a 45-minute half needs no more memory than a short clip. It also finds the video area inside the screen recording and ignores the browser bars and player controls.
+On the first 45-minute test (a streamed night game with hard zooms and whip-pans), following the camera took 4.9 hours. Almost all of that time went on finding the camera again after it was lost because every 0.1 s, the program compared the picture against stored views one by one, and every sixth try against all of them, up to 200.
 
-**Making it fast enough for a full half.** On the first 45-minute test (a streamed night game with hard zooms and whip-pans), following the camera took 4.9 hours. Almost all of that time went on finding the camera again after it was lost. Every 0.1 s, the program compared the picture against stored views one by one, and every sixth try against all of them, up to 200. Two changes fixed this. First, while lost it now looks only every 0.5 s and picks the most likely stored views with one combined feature search, instead of up to 200 separate comparisons. Second, a second calibration at the other goal (`--calib-extra`) gives it a confirmed view at that end from the start. On the same half, the camera step dropped from 4.9 hours to 43 minutes. The share of frames with a known camera view rose from 21% to 36%, and the ball is now placed at the far end too: 40% of its positions are there, up from 8%. On a 5-minute test, the faster search alone found the camera just as often as the old one (26% of frames each) in under a third of the time.
+After making two tweaks the test time on the same 45-minute clip was reduced from 4.9 hours to 43 minutes!
+
+**The two tweaks:**
+1) The program now only looks every 0.5 s (instead of every 0.1 s) and only compares with the most likely stored views rather than looking at up to 200 seperate comparisons. 
+2) An additional calibration on the other goal at the other end (`--calib-extra`) provides a confirmed view from the start. This reduces the amount of frames the camera has to stitch together, because it already knows what that end of the field is supposed to look like.
+
+**Overall**
+- The camera step dropped from 4.9 hours to 43 minutes. 
+- The share of frames with a known camera view rose from 21% to 36% 
+- The ball is now placed at the far end too: 40% of its positions are there, up from 8%. 
+- On a 5-minute test, the faster search alone found the camera just as often as the old one (26% of frames each) but in under a third of the time.
 
 ### 6. Re-using a calibration on another clip
 
