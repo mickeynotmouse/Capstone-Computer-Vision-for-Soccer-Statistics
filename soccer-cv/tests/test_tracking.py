@@ -377,6 +377,25 @@ def test_broadcast_check_needs_paint_on_lines_both_ways():
     assert not broadcast._verdict([on("goal line"), on("18-yd near side")])                     # too little paint
 
 
+def test_broadcast_centre_circle_confirms_a_midfield_view_and_spots_a_wrong_one():
+    """Midfield at night: only the halfway line runs across, the far touchline is too faint, so the centre circle has to
+    pin the view down. Its arcs find the painted circle when the fit is right, and see it is off when it isn't."""
+    from pipeline import broadcast
+    length = 104.0
+    A = np.array([[20.0, 0, 960 - 20 * 53], [0, 20.0, 540 - 20 * 34], [0, 0, 1]])   # pitch metres -> pixels, 20 px/m (halfway at x = 105 - 104/2)
+    frame = np.zeros((1080, 1920, 3), np.uint8)
+    cv2.circle(frame, (960, 540), int(round(9.15 * 20)), (255, 255, 255), 3)
+    cv2.line(frame, (960, 0), (960, 1079), (255, 255, 255), 3)                      # the halfway line
+    white = lines.whiteness(frame)
+    G = np.linalg.inv(A)
+    arcs = broadcast._circle_ridges(white, G, length, (1920, 1080))
+    assert len(arcs) == broadcast.CIRCLE_ARCS
+    assert all(off is not None and abs(off) <= tol for _, _, _, off, tol in arcs)
+    assert broadcast._verdict(arcs)                         # the circle alone runs both ways
+    shifted = np.linalg.inv(np.array([[1, 0, 25.0], [0, 1, 0], [0, 0, 1]]) @ A)   # 1.25 m off along the pitch
+    assert not broadcast._verdict(broadcast._circle_ridges(white, shifted, length, (1920, 1080)))
+
+
 def test_broadcast_trusts_only_frames_near_a_confirmed_check():
     """(frame, G, inliers, confirmed, segment): valid within TRUST_FRAMES of a confirmed check on BOTH sides, and only
     while the follow is unbroken (same segment)."""
