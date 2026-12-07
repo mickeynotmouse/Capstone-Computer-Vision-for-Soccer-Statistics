@@ -14,7 +14,7 @@ import numpy as np
 
 MAX_BALL_SPEED = 40.0  # m/s: about 90 mph, faster than any shot at this level (a ball in the air appears to move faster)
 SLACK_M = 2.0          # m: position noise, more at the far side
-LINK_GAP_S = 0.8       # s: furthest two detections can be apart and still count as the same flight
+LINK_GAP_S = 1.5       # s: furthest two detections can be apart and still count as the same flight (0.8 until Dec 2026)
 JUMP_PENALTY = 1.5     # score given up to join two detections with no possible flight between them (worth ~5 clear sightings)
 MIN_JUMP_S = 0.3       # ... and only after the ball has been out of sight this long: never a frame-to-frame teleport
 GAP_PENALTY = 0.02     # score given up for each frame without a detection
@@ -23,7 +23,8 @@ BASE_REWARD = 0.05     # subtracted from conf, so a very weak lone detection isn
 STATIC_M = 1.0         # m: candidates this close together ...
 STATIC_S = 2.0         # ... over at least this long ...
 STATIC_SHARE = 0.25    # ... seen at least this share of that time, are something lying still, and are set aside
-FILL_GAP_S = 0.5       # s: gaps up to this are filled in along a straight line
+FILL_GAP_S = 1.0       # s: gaps up to this are filled in along a straight line. Dec 2026, Linfield half answer key (88
+                       # events): 0.5 -> 1.0 s (with LINK_GAP_S 0.8 -> 1.5) found 8 events instead of 5; longer gained nothing
 
 
 def static_mask(cands, fps):

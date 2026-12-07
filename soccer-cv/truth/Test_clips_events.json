@@ -1,0 +1,477 @@
+{
+ "video": "Test_clips.mp4",
+ "teams": {
+  "0": "light shirts",
+  "1": "dark shirts"
+ },
+ "reviewed_until": 0.0,
+ "events": [
+  {
+   "t": 433.21,
+   "type": "pass",
+   "team": 1
+  },
+  {
+   "t": 437.12,
+   "type": "pass",
+   "team": 1
+  },
+  {
+   "t": 440.93,
+   "type": "turnover",
+   "team": 1
+  },
+  {
+   "t": 455.44,
+   "type": "pass",
+   "team": 0
+  },
+  {
+   "t": 459.24,
+   "type": "pass",
+   "team": 0
+  },
+  {
+   "t": 496.81,
+   "type": "turnover",
+   "team": 0
+  },
+  {
+   "t": 509.18,
+   "type": "pass",
+   "team": 1
+  },
+  {
+   "t": 517.88,
+   "type": "pass",
+   "team": 1
+  },
+  {
+   "t": 523.07,
+   "type": "turnover",
+   "team": 1
+  },
+  {
+   "t": 527.64,
+   "type": "turnover",
+   "team": 0
+  },
+  {
+   "t": 548.4,
+   "type": "pass",
+   "team": 0
+  },
+  {
+   "t": 551.31,
+   "type": "pass",
+   "team": 0
+  },
+  {
+   "t": 553.79,
+   "type": "pass",
+   "team": 0
+  },
+  {
+   "t": 566.63,
+   "type": "pass",
+   "team": 1
+  },
+  {
+   "t": 566.95,
+   "type": "pass",
+   "team": 1
+  },
+  {
+   "t": 567.8,
+   "type": "pass",
+   "team": 1
+  },
+  {
+   "t": 589.61,
+   "type": "shot",
+   "team": 1
+  },
+  {
+   "t": 618.33,
+   "type": "turnover",
+   "team": 1
+  },
+  {
+   "t": 627.67,
+   "type": "pass",
+   "team": 1
+  },
+  {
+   "t": 632.25,
+   "type": "pass",
+   "team": 0
+  },
+  {
+   "t": 633.1,
+   "type": "turnover",
+   "team": 0
+  },
+  {
+   "t": 635.55,
+   "type": "pass",
+   "team": 1
+  },
+  {
+   "t": 638.6,
+   "type": "turnover",
+   "team": 1
+  },
+  {
+   "t": 737.34,
+   "type": "pass",
+   "team": 1
+  },
+  {
+   "t": 738.26,
+   "type": "pass",
+   "team": 1
+  },
+  {
+   "t": 752.67,
+   "type": "turnover",
+   "team": 1
+  },
+  {
+   "t": 754.36,
+   "type": "pass",
+   "team": 0
+  },
+  {
+   "t": 755.87,
+   "type": "pass",
+   "team": 0
+  },
+  {
+   "t": 759.93,
+   "type": "pass",
+   "team": 0
+  },
+  {
+   "t": 766.58,
+   "type": "pass",
+   "team": 0
+  },
+  {
+   "t": 791.46,
+   "type": "pass",
+   "team": 0
+  },
+  {
+   "t": 824.27,
+   "type": "turnover",
+   "team": 0
+  },
+  {
+   "t": 826.44,
+   "type": "pass",
+   "team": 1
+  },
+  {
+   "t": 828.92,
+   "type": "pass",
+   "team": 1
+  },
+  {
+   "t": 838.85,
+   "type": "pass",
+   "team": 1
+  },
+  {
+   "t": 847.88,
+   "type": "turnover",
+   "team": 1
+  },
+  {
+   "t": 849.15,
+   "type": "pass",
+   "team": 0
+  },
+  {
+   "t": 854.35,
+   "type": "pass",
+   "team": 0
+  },
+  {
+   "t": 1220.34,
+   "type": "pass",
+   "team": 1
+  },
+  {
+   "t": 1225.59,
+   "type": "turnover",
+   "team": 1
+  },
+  {
+   "t": 1265.43,
+   "type": "pass",
+   "team": 0
+  },
+  {
+   "t": 1282.36,
+   "type": "pass",
+   "team": 0
+  },
+  {
+   "t": 1288.41,
+   "type": "pass",
+   "team": 0
+  },
+  {
+   "t": 1289.88,
+   "type": "turnover",
+   "team": 0
+  },
+  {
+   "t": 1304.92,
+   "type": "pass",
+   "team": 1
+  },
+  {
+   "t": 1310.21,
+   "type": "pass",
+   "team": 1
+  },
+  {
+   "t": 1313.57,
+   "type": "turnover",
+   "team": 1
+  },
+  {
+   "t": 1345.97,
+   "type": "pass",
+   "team": 0
+  },
+  {
+   "t": 1347.56,
+   "type": "pass",
+   "team": 0
+  },
+  {
+   "t": 1352.1,
+   "type": "pass",
+   "team": 0
+  },
+  {
+   "t": 1367.4,
+   "type": "turnover",
+   "team": 0
+  },
+  {
+   "t": 1371.21,
+   "type": "pass",
+   "team": 1
+  },
+  {
+   "t": 1379.37,
+   "type": "shot",
+   "team": 1
+  },
+  {
+   "t": 1746.89,
+   "type": "pass",
+   "team": 0
+  },
+  {
+   "t": 1751.06,
+   "type": "pass",
+   "team": 0
+  },
+  {
+   "t": 1757.34,
+   "type": "turnover",
+   "team": 0
+  },
+  {
+   "t": 1762.36,
+   "type": "pass",
+   "team": 1
+  },
+  {
+   "t": 1769.06,
+   "type": "pass",
+   "team": 1
+  },
+  {
+   "t": 1771.23,
+   "type": "pass",
+   "team": 1
+  },
+  {
+   "t": 1774.62,
+   "type": "pass",
+   "team": 1
+  },
+  {
+   "t": 1776.82,
+   "type": "pass",
+   "team": 1
+  },
+  {
+   "t": 1778.67,
+   "type": "pass",
+   "team": 1
+  },
+  {
+   "t": 1786.06,
+   "type": "pass",
+   "team": 1
+  },
+  {
+   "t": 1788.63,
+   "type": "pass",
+   "team": 1
+  },
+  {
+   "t": 1801.19,
+   "type": "pass",
+   "team": 1
+  },
+  {
+   "t": 1804.72,
+   "type": "pass",
+   "team": 1
+  },
+  {
+   "t": 1805.33,
+   "type": "turnover",
+   "team": 1
+  },
+  {
+   "t": 1852.35,
+   "type": "pass",
+   "team": 0
+  },
+  {
+   "t": 1854.23,
+   "type": "pass",
+   "team": 0
+  },
+  {
+   "t": 1861.42,
+   "type": "pass",
+   "team": 0
+  },
+  {
+   "t": 1904.62,
+   "type": "turnover",
+   "team": 0
+  },
+  {
+   "t": 1906.28,
+   "type": "pass",
+   "team": 1
+  },
+  {
+   "t": 2283.68,
+   "type": "pass",
+   "team": 0
+  },
+  {
+   "t": 2287.52,
+   "type": "turnover",
+   "team": 0
+  },
+  {
+   "t": 2290.65,
+   "type": "pass",
+   "team": 1
+  },
+  {
+   "t": 2294.52,
+   "type": "pass",
+   "team": 1
+  },
+  {
+   "t": 2296.24,
+   "type": "turnover",
+   "team": 1
+  },
+  {
+   "t": 2310.88,
+   "type": "pass",
+   "team": 0
+  },
+  {
+   "t": 2312.36,
+   "type": "pass",
+   "team": 0
+  },
+  {
+   "t": 2332.78,
+   "type": "pass",
+   "team": 1
+  },
+  {
+   "t": 2336.26,
+   "type": "pass",
+   "team": 1
+  },
+  {
+   "t": 2340.59,
+   "type": "turnover",
+   "team": 1
+  },
+  {
+   "t": 2345.45,
+   "type": "pass",
+   "team": 0
+  },
+  {
+   "t": 2347.51,
+   "type": "pass",
+   "team": 0
+  },
+  {
+   "t": 2380.72,
+   "type": "pass",
+   "team": 1
+  },
+  {
+   "t": 2399.08,
+   "type": "shot",
+   "team": 1
+  },
+  {
+   "t": 2420.29,
+   "type": "turnover",
+   "team": 0
+  },
+  {
+   "t": 2446.94,
+   "type": "pass",
+   "team": 0
+  }
+ ],
+ "stretches": [
+  {
+   "start": 420.0,
+   "end": 640.0,
+   "reviewed_until": 640.0
+  },
+  {
+   "start": 720.0,
+   "end": 900.0,
+   "reviewed_until": 900.0
+  },
+  {
+   "start": 1200.0,
+   "end": 1380.0,
+   "reviewed_until": 1380.0
+  },
+  {
+   "start": 1740.0,
+   "end": 1920.0,
+   "reviewed_until": 1920.0
+  },
+  {
+   "start": 2280.0,
+   "end": 2460.0,
+   "reviewed_until": 2460.0
+  }
+ ]
+}

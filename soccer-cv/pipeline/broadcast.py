@@ -55,6 +55,11 @@ MAX_UNCONFIRMED = 4    # this many failed checks in a row (2 s): stop trusting t
 TRUST_FRAMES = 30      # a frame is valid within this many frames of a confirmed check (both sides)
 MAX_LIBRARY = 200      # confirmed views kept for finding the camera again (about 1.5 MB each)
 CHUNK = 150            # frames read at a time when going backward
+CIRCLE_R = 9.15        # m: the centre circle, also checked (Dec 2026): in midfield it is often the only paint that runs
+CIRCLE_ARCS = 12       # ... along the pitch as well as across (the far touchline is too faint at night), so without it
+CIRCLE_PTS = 16        # ... a view panning through midfield could neither be confirmed nor corrected. In this many arcs,
+                       # ... each checked at this many points (a 30-degree arc bends too much to treat as a straight piece)
+CIRCLE = "centre circle"
 _ACROSS = {name: abs(abc[0]) > 0.5 for name, abc, _, _ in lines.soccer_lines()}   # x = const lines (goal, halfway, boxes)
 
 
@@ -93,6 +98,49 @@ def ridges(white, G, width, length, size, reach_m=RIDGE_REACH_M):
             off = float(sg[min(peaks, key=lambda k: abs(sg[k]))]) if peaks else None
             tol = max(ON_PAINT_MIN_PX, float(np.median(lines._search_radius_px(G, pit[ii], abc, ON_PAINT_M))))
             out.append((name, piece, nrm, off, tol))
+    return out + _circle_ridges(white, G, length, size, reach_m)
+
+
+def _circle_ridges(white, G, length, size, reach_m=RIDGE_REACH_M):
+    """As ridges, for the arcs of the centre circle: across each arc the whiteness is averaged along it, measured at
+    each point along the circle's radius (so the profile follows the curve). -> [(CIRCLE, pixels, normals (k,2), offset
+    px or None, tolerance px)]."""
+    out = []
+    Gi = np.linalg.inv(G)
+    centre = np.array([105 - length / 2, 34.0])
+    w_ref = (np.array([size[0] / 2, size[1], 1.0]) @ G.T)[2]
+
+    def to_img(pit):
+        q = np.c_[pit, np.ones(len(pit))] @ Gi.T
+        return q[:, :2] / q[:, 2:], (np.sign(q[:, 2]) == np.sign(1 / w_ref)) if w_ref else np.ones(len(pit), bool)
+
+    for k in range(CIRCLE_ARCS):
+        a = np.linspace(2 * np.pi * k / CIRCLE_ARCS, 2 * np.pi * (k + 1) / CIRCLE_ARCS, CIRCLE_PTS)
+        radial = np.c_[np.cos(a), np.sin(a)]
+        pit = centre + CIRCLE_R * radial
+        img, front = to_img(pit)
+        ok = front & (img[:, 0] >= 8) & (img[:, 0] < size[0] - 8) & (img[:, 1] >= 8) & (img[:, 1] < size[1] - 8)
+        if ok.sum() < CIRCLE_PTS * 3 // 4:
+            continue
+        img, pit, radial = img[ok], pit[ok], radial[ok]
+        if np.linalg.norm(img[-1] - img[0]) < 30:
+            continue
+        step = lambda m: to_img(pit + m * radial)[0] - img      # noqa: E731  (pixels moved by m metres outward)
+        d = step(0.1)
+        nrm = d / np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-9)
+        reach = int(np.clip(np.median(np.linalg.norm(step(reach_m), axis=1)), RIDGE_MIN_PX, RIDGE_MAX_PX))
+        sg = np.arange(-reach - 6, reach + 7)
+        xs = (img[:, 0:1] + sg[None, :] * nrm[:, 0:1]).astype(np.float32)
+        ys = (img[:, 1:2] + sg[None, :] * nrm[:, 1:2]).astype(np.float32)
+        prof = cv2.remap(white, xs, ys, cv2.INTER_LINEAR, borderValue=0).astype(np.float64).mean(0)
+        base = np.median(prof)
+        noise = np.median(np.abs(prof - base)) + 1.0
+        need = max(RIDGE_MIN, RIDGE_SNR * noise)
+        peaks = [j for j in range(1, len(sg) - 1) if abs(sg[j]) <= reach and prof[j] >= prof[j - 1]
+                 and prof[j] >= prof[j + 1] and prof[j] - base >= need]
+        off = float(sg[min(peaks, key=lambda j: abs(sg[j]))]) if peaks else None
+        tol = max(ON_PAINT_MIN_PX, float(np.median(np.linalg.norm(step(ON_PAINT_M), axis=1))))
+        out.append((CIRCLE, img, nrm, off, tol))
     return out
 
 
@@ -106,7 +154,9 @@ def _verdict(rs):
     if len(on) < MIN_ON or len(on) < ON_SHARE * (len(on) + len(off_)):
         return False
     base = lambda n: n.replace(" (other end)", "")   # noqa: E731
-    return any(_ACROSS[base(n)] for n in on) and any(not _ACROSS[base(n)] for n in on)
+    # the centre circle runs both ways, so it pins the view down on its own
+    return (any(n == CIRCLE or _ACROSS[base(n)] for n in on)
+            and any(n == CIRCLE or not _ACROSS[base(n)] for n in on))
 
 
 def confirm(frame, G, width, length, white=None):
@@ -121,7 +171,7 @@ def confirm(frame, G, width, length, white=None):
         lpx, lco = [], []
         abc = {name: c for name, c, _, _ in lines.soccer_lines(width, length)}
         for name, piece, nrm, off, _ in rs:
-            if off is not None:
+            if off is not None and name in abc:     # straight lines only: the circle helps judge, not move
                 lpx += (piece + off * nrm).tolist()
                 lco += [abc[name]] * len(piece)
         if len(lpx) < 8:
